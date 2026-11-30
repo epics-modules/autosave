@@ -441,6 +441,10 @@ makeAutosaveFiles()
 
 iocInit
 
+# After iocInit: start monitoring/saving using user-written request files
+create_monitor_set("auto_positions.req", 5, "P=xxx:")
+create_monitor_set("auto_settings.req", 30, "P=xxx:")
+
 # After iocInit: start monitoring/saving using the generated request files.
 create_monitor_set("info_positions.req", 5, "P=xxx:")
 create_monitor_set("info_settings.req", 30, "P=xxx:")
