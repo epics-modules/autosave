@@ -787,7 +787,9 @@ asVerify("auto_settings.sav", 1, "");  # Verbose verification
 **Notes**:
 - Searches for info nodes named 'autosaveFields' and 'autosaveFields_pass0'
 - Writes PV names to 'info_settings.req' and 'info_positions.req'
-- Can be called any time after iocInit
+- Scans the loaded database at call time and writes the request files immediately
+- Must be called after all databases are loaded (after dbLoadRecords/dbLoadTemplate); typically placed just before iocInit
+- Does not create any monitor set; use create_monitor_set to consume the generated request files
 
 **Example**:
 ```
@@ -805,7 +807,10 @@ makeAutosaveFiles();
 - `fileBaseName`: Base name for the output file
 - `info_name`: Name of the info nodes to search for
 
-**Notes**: Can be called any time after iocInit
+**Notes**:
+- Scans the loaded database at call time and writes the request file immediately
+- Must be called after all databases are loaded (after dbLoadRecords/dbLoadTemplate); typically placed just before iocInit
+- Does not create any monitor set; use create_monitor_set to consume the generated request file
 
 **Example**:
 ```

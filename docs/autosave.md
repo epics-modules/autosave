@@ -434,8 +434,14 @@ save_restoreSet_NFSHost("oxygen", "164.54.49.4")
 # Load status database
 dbLoadRecords("$(AUTOSAVE)/asApp/Db/save_restoreStatus.db", "P=xxx:")
 
-# After iocInit
-create_monitor_set("auto_positions.req", 5, "P=xxx:")
-create_monitor_set("auto_settings.req", 30, "P=xxx:")
+# Generate request files from database info nodes.
+# Must run after all databases are loaded and before iocInit.
+# Produces info_positions.req and info_settings.req.
 makeAutosaveFiles()
+
+iocInit
+
+# After iocInit: start monitoring/saving using the generated request files.
+create_monitor_set("info_positions.req", 5, "P=xxx:")
+create_monitor_set("info_settings.req", 30, "P=xxx:")
 ```
