@@ -10,7 +10,7 @@ include/
 lib/
 cfg/
 templates/
-iocsh/
+/iocsh/
 cdCommands
 envPaths
 dllPath.bat
