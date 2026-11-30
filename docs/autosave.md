@@ -418,10 +418,14 @@ set_requestfile_path(startup, "")
 set_requestfile_path(std, "stdApp/Db")
 set_requestfile_path(motor, "motorApp/Db")
 
-# Specify restore files
+# Specify restore files (user-written save sets)
 set_pass0_restoreFile("auto_positions.sav")
 set_pass0_restoreFile("auto_settings.sav")
 set_pass1_restoreFile("auto_settings.sav")
+
+# Register the save files that will be generated from database info nodes.
+set_pass0_restoreFile("info_positions.sav")
+set_pass1_restoreFile("info_settings.sav")
 
 # Configure options
 save_restoreSet_NumSeqFiles(3)
@@ -434,18 +438,18 @@ save_restoreSet_NFSHost("oxygen", "164.54.49.4")
 # Load status database
 dbLoadRecords("$(AUTOSAVE)/asApp/Db/save_restoreStatus.db", "P=xxx:")
 
+iocInit
+
 # Generate request files from database info nodes.
-# Must run after all databases are loaded and before iocInit.
+# Must run after all databases are loaded.
 # Produces info_positions.req and info_settings.req.
 makeAutosaveFiles()
 
-iocInit
-
-# After iocInit: start monitoring/saving using user-written request files
+# Start monitoring/saving the user-written save sets
 create_monitor_set("auto_positions.req", 5, "P=xxx:")
 create_monitor_set("auto_settings.req", 30, "P=xxx:")
 
-# After iocInit: start monitoring/saving using the generated request files.
+# Start monitoring/saving the info-node-generated save sets
 create_monitor_set("info_positions.req", 5, "P=xxx:")
 create_monitor_set("info_settings.req", 30, "P=xxx:")
 ```

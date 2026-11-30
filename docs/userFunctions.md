@@ -322,8 +322,7 @@ string can include `SAVEPATHPV` and `SAVENAMEPV` to override default paths and
 names.
 
 {: .important }
-> Call after `iocInit`. The request file must already exist on disk; generate
-> info-node request files with `makeAutosaveFiles` before `iocInit`.
+> Call after `iocInit`. The request file must already exist on disk.
 
 ```bash
 create_monitor_set("auto_settings.req", 30, "P=xxx:")
@@ -975,11 +974,7 @@ writes the matching PV names to `info_settings.req` and `info_positions.req`.
 {: .important }
 > Scans the loaded database at call time and writes the request files
 > immediately. Call after all databases are loaded (after
-> `dbLoadRecords`/`dbLoadTemplate`), typically just before `iocInit`.
-
-{: .note }
-> This does not create any monitor set. Use `create_monitor_set` to consume the
-> generated request files.
+> `dbLoadRecords`/`dbLoadTemplate`).
 
 ```bash
 makeAutosaveFiles()
@@ -1003,11 +998,7 @@ the suffix is appended.
 {: .important }
 > Scans the loaded database at call time and writes the request file
 > immediately. Call after all databases are loaded (after
-> `dbLoadRecords`/`dbLoadTemplate`), typically just before `iocInit`.
-
-{: .note }
-> This does not create any monitor set. Use `create_monitor_set` to consume the
-> generated request file.
+> `dbLoadRecords`/`dbLoadTemplate`).
 
 ```bash
 makeAutosaveFileFromDbInfo("custom_settings", "customFields")
