@@ -2,7 +2,7 @@
 
 #- ###################################################
 #- PREFIX         - IOC Prefix
-#- BUILD_PATH     - Optional: Location to create BUILT_SETTINGS and BUILT_POSITIONS
+#- BUILD_PATH     - Optional: Location for built request files and dbior.log
 #-                  Default: Current Directory
 #- AUTOSAVE       - Location of Autosave module
 #- POSITION_PERIOD- Optional: Time interval in seconds between saving positions
@@ -22,6 +22,9 @@ set_pass1_restoreFile("built_settings.sav")
 #- Note doAfterIocInit() supplied by std module.
 doAfterIocInit("create_monitor_set('built_positions.req',$(POSITION_PERIOD=5), P=$(PREFIX))")
 doAfterIocInit("create_monitor_set('built_settings.req',$(SETTING_PERIOD=30), P=$(PREFIX))")
+
+#- Capture the hardware reports after the IOC reaches the running state.
+doAfterIocInit("dbior > '$(BUILD_PATH=.)/dbior.log'")
 
 #- Debug-output level
 save_restoreSet_Debug(0)
