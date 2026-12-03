@@ -219,6 +219,7 @@ struct chlist {                        /* save set list element */
     struct channel *plast_chan;        /* channel list tail */
     char reqFile[FN_LEN];              /* request file name */
     char *macrostring;                 /* copy of the macrostring with which list was created */
+    char long_string_buffer[LONG_STRING_BUFF_SIZE]; /* buffer for long string values */
     char saveFile[MAX_PATH_LEN + 1];   /* full save file name */
     char last_save_file[FN_LEN];       /* file name last used for save */
     char save_file[FN_LEN];            /* file name to use on next save */
@@ -1333,18 +1334,12 @@ STATIC int connect_list(struct chlist *plist, int verbose)
             is_long_string = 1;
         }
 
-        /* For long-string PVs with max_elements == 1, allocate pArray for string storage */
-        if (is_long_string && pchannel->max_elements == 1 && pchannel->pArray == NULL) {
-            pchannel->pArray = calloc(BUF_SIZE, sizeof(char));
-            if (pchannel->pArray == NULL) {
-                printf("save_restore:connect_list: can't alloc long-string buffer for '%s'\n", pchannel->name);
-            }
-        }
-
         if (save_restoreDebug >= 10)
             printf("save_restore:connect_list: '%s' has, at most, %ld elements\n", pchannel->name,
                    pchannel->max_elements);
-        if (pchannel->max_elements > 1) {
+        if (is_long_string) {
+            pchannel->max_elements = pchannel->curr_elements = 1;
+        } else if (pchannel->max_elements > 1) {
             /* We use database access for arrays, so get that info.
              * Use realName (with '$' stripped) so dbNameToAddr succeeds. */
             status = SR_get_array_info(realName, &pchannel->max_elements, &field_size, &pchannel->field_type);
@@ -1357,11 +1352,6 @@ STATIC int connect_list(struct chlist *plist, int verbose)
                 if (save_restoreDebug >= 10)
                     printf("save_restore:connect_list:(after SR_get_array_info) '%s' has, at most, %ld elements\n",
                            pchannel->name, pchannel->max_elements);
-                /* Free any long-string buffer if we're now using the full array path */
-                if (is_long_string && pchannel->pArray) {
-                    free(pchannel->pArray);
-                    pchannel->pArray = NULL;
-                }
                 pchannel->pArray = calloc(pchannel->max_elements, field_size);
                 if (pchannel->pArray == NULL) {
                     printf("save_restore:connect_list: can't alloc array for '%s'\n", pchannel->name);
@@ -1501,6 +1491,7 @@ STATIC int get_channel_values(struct chlist *plist)
     long status, field_size;
     float *pf;
     double *pd;
+    int is_long_string;
 
     /* attempt to fetch all channels that are connected */
     for (pchannel = plist->pchan_list; pchannel != 0; pchannel = pchannel->pnext) {
@@ -1514,21 +1505,15 @@ STATIC int get_channel_values(struct chlist *plist)
 
             pchannel->max_elements = pchannel->curr_elements = ca_element_count(pchannel->chid);
 
-            /* For long-string PVs with max_elements == 1, allocate pArray */
             strNcpy(lsName, pchannel->name, PV_NAME_LEN);
             lsNameLen = strlen(lsName);
-            if (lsNameLen > 0 && lsName[lsNameLen - 1] == '$') {
+            is_long_string = lsNameLen > 0 && lsName[lsNameLen - 1] == '$';
+            if (is_long_string) {
                 lsName[lsNameLen - 1] = '\0';
-                if (pchannel->max_elements == 1 && pchannel->pArray == NULL) {
-                    pchannel->pArray = calloc(BUF_SIZE, sizeof(char));
-                    if (pchannel->pArray == NULL) {
-                        printf("save_restore:get_channel_values: can't alloc long-string buffer for '%s'\n",
-                               pchannel->name);
-                    }
-                }
+                pchannel->max_elements = pchannel->curr_elements = 1;
             }
 
-            if (pchannel->max_elements > 1) {
+            if (!is_long_string && pchannel->max_elements > 1) {
                 /* Strip '$' for dbNameToAddr */
                 status = SR_get_array_info(lsName, &pchannel->max_elements, &field_size, &pchannel->field_type);
                 if (status) {
@@ -1542,7 +1527,7 @@ STATIC int get_channel_values(struct chlist *plist)
                             "save_restore:get_channel_values:(after SR_get_array_info) '%s' has, at most, %ld "
                             "elements\n",
                             pchannel->name, pchannel->max_elements);
-                    /* Free any long-string buffer if we're now using the full array path */
+                    /* Discard stale array storage before resizing it. */
                     if (pchannel->pArray) {
                         free(pchannel->pArray);
                         pchannel->pArray = NULL;
@@ -1559,12 +1544,16 @@ STATIC int get_channel_values(struct chlist *plist)
 
         if (pchannel->chid && (ca_state(pchannel->chid) == cs_conn) && (pchannel->max_elements >= 1)) {
             field_type = ca_field_type(pchannel->chid);
+            {
+                size_t name_length = strlen(pchannel->name);
+                is_long_string = name_length > 0 && pchannel->name[name_length - 1] == '$';
+            }
             strNcpy(pchannel->value, INIT_STRING, STRING_LEN);
             if (field_type == DBF_FLOAT) {
                 ca_array_get(DBR_FLOAT, 1, pchannel->chid, (float *)pchannel->value);
             } else if (field_type == DBF_DOUBLE) {
                 ca_array_get(DBR_DOUBLE, 1, pchannel->chid, (double *)pchannel->value);
-            } else {
+            } else if (!is_long_string) {
                 ca_array_get(DBR_STRING, 1, pchannel->chid, pchannel->value);
             }
             if (field_type == DBF_ENUM) {
@@ -1576,16 +1565,6 @@ STATIC int get_channel_values(struct chlist *plist)
             if (pchannel->max_elements > 1) {
                 pchannel->curr_elements = pchannel->max_elements;
                 (void)SR_get_array(pchannel->name, pchannel->pArray, &pchannel->curr_elements);
-            }
-            /* For long-string PVs (name ends with '$') with max_elements == 1,
-             * fetch the long-string value via CA into pArray */
-            if (pchannel->max_elements == 1 && pchannel->pArray != NULL) {
-                int lsLen = strlen(pchannel->name);
-                if (lsLen > 0 && pchannel->name[lsLen - 1] == '$') {
-                    long nchar = ca_element_count(pchannel->chid);
-                    if (nchar > BUF_SIZE) nchar = BUF_SIZE;
-                    ca_array_get(DBR_CHAR, nchar, pchannel->chid, pchannel->pArray);
-                }
             }
             if (save_restoreDebug >= 15) {
                 printf("save_restore:get_channel_values: '%s' currently has %ld elements\n", pchannel->name,
@@ -1624,7 +1603,9 @@ STATIC int get_channel_values(struct chlist *plist)
                 epicsSnprintf(pchannel->value, 63, DOUBLE_FMT, *pd);
             }
             /* then we at least had a CA connection.  Did it produce? */
-            pchannel->valid = strcmp(pchannel->value, INIT_STRING);
+            if (pchannel->name[strlen(pchannel->name) - 1] != '$') {
+                pchannel->valid = strcmp(pchannel->value, INIT_STRING);
+            }
         } else {
             if (save_restoreDebug > 1) printf("save_restore:get_channel_values: invalid channel %s\n", pchannel->name);
         }
@@ -1760,6 +1741,7 @@ STATIC int write_it(char *filename, struct chlist *plist)
     struct stat fileStat;       /* qiao: file state */
     char realName[PV_NAME_LEN]; /* name without trailing '$' */
     int is_long_string;
+    long long_string_length;
     char value_string[BUF_SIZE];
 
     fGetDateStr(datetime);
@@ -1828,6 +1810,26 @@ STATIC int write_it(char *filename, struct chlist *plist)
             realName[strlen(realName) - 1] = '\0';
             is_long_string = 1;
         }
+        if (pchannel->valid && is_long_string) {
+            long_string_length = ca_element_count(pchannel->chid);
+            if (long_string_length > LONG_STRING_BUFF_SIZE - 1) {
+                long_string_length = LONG_STRING_BUFF_SIZE - 1;
+            }
+            if (long_string_length <= 0) {
+                ERRLOG("write_it: invalid long-string size for '%s'\n", pchannel->name);
+                problem |= FPRINTF_FAILED;
+                goto trouble;
+            }
+            memset(plist->long_string_buffer, 0, LONG_STRING_BUFF_SIZE);
+            if (ca_array_get(DBR_CHAR, (unsigned long)long_string_length, pchannel->chid,
+                             plist->long_string_buffer) != ECA_NORMAL ||
+                ca_pend_io(1.0) != ECA_NORMAL) {
+                ERRLOG("write_it: failed to fetch long string '%s'\n", pchannel->name);
+                problem |= FPRINTF_FAILED;
+                goto trouble;
+            }
+            plist->long_string_buffer[long_string_length] = '\0';
+        }
         if (pchannel->valid) {
             n = fprintf(out_fd, "%s ", pchannel->name);
         } else {
@@ -1842,11 +1844,12 @@ STATIC int write_it(char *filename, struct chlist *plist)
 
         errno = 0;
         if (is_long_string) {
-            /* write first BUF-SIZE-1 characters of long string, so dbrestore doesn't choke. */
-            strNcpy(value_string, pchannel->pArray, BUF_SIZE);
-            value_string[BUF_SIZE - 1] = '\0';
-            n = epicsStrPrintEscaped(out_fd, value_string, strlen(value_string));
-            if (n > 0 || !strlen(value_string)) { n = fprintf(out_fd, "\n"); }
+            if (pchannel->valid) {
+                n = epicsStrPrintEscaped(out_fd, plist->long_string_buffer, strlen(plist->long_string_buffer));
+                if (n > 0 || !strlen(plist->long_string_buffer)) { n = fprintf(out_fd, "\n"); }
+            } else {
+                n = fprintf(out_fd, "\n");
+            }
         } else if (pchannel->field_type == DBF_CHAR && pchannel->max_elements > 1) {
             /* DBF_CHAR waveform used as a string -- write string content from array data */
             strNcpy(value_string, pchannel->pArray, BUF_SIZE);
@@ -3203,12 +3206,15 @@ STATIC int do_manual_restore(char *filename, int file_type, char *macrostring)
     char buffer[BUF_SIZE], *bp, c;
     char ebuffer[EBUF_SIZE];
     char value_string[BUF_SIZE];
+    char *long_string_value = NULL;
     int n;
     long status, num_errs = 0;
     FILE *inp_fd;
     chid chanid = 0;
     char realName[PV_NAME_LEN]; /* name without trailing '$' */
     int is_long_string;
+    int long_string_error;
+    size_t long_string_length;
     MAC_HANDLE *handle = NULL;
     char **pairs = NULL;
 
@@ -3224,6 +3230,15 @@ STATIC int do_manual_restore(char *filename, int file_type, char *macrostring)
                 found = 1;
             } else {
                 plist = plist->pnext;
+            }
+        }
+        if (found) {
+            for (pchannel = plist->pchan_list; pchannel != NULL; pchannel = pchannel->pnext) {
+                size_t name_length = strlen(pchannel->name);
+                if (name_length > 0 && pchannel->name[name_length - 1] == '$') {
+                    found = 0;
+                    break;
+                }
             }
         }
         if (found) {
@@ -3307,6 +3322,16 @@ STATIC int do_manual_restore(char *filename, int file_type, char *macrostring)
         }
     }
 
+    long_string_value = (char *)malloc(LONG_STRING_FILE_BUFF_SIZE);
+    if (long_string_value == NULL) {
+        ERRLOG("Can't allocate long-string restore buffer\n");
+        fclose(inp_fd);
+        if (handle) macDeleteHandle(handle);
+        if (pairs) free(pairs);
+        strNcpy(SR_recentlyStr, "Manual restore failed", STATUS_STR_LEN);
+        return ERROR;
+    }
+
     /* restore from data file */
     while ((bp = fgets(buffer, BUF_SIZE, inp_fd))) {
         if (handle && pairs) {
@@ -3319,6 +3344,8 @@ STATIC int do_manual_restore(char *filename, int file_type, char *macrostring)
         /* (value may be a string with leading whitespace; it may be */
         /* entirely whitespace; the number of spaces may be crucial; */
         /* it might also consist of zero characters) */
+        PVname[0] = '\0';
+        value_string[0] = '\0';
         n = sscanf(bp, "%s%c%[^\n]", PVname, &c, value_string);
         if (n < 3) *value_string = 0;
         if (strncmp(PVname, "<END>", 5) == 0) { break; }
@@ -3353,12 +3380,14 @@ STATIC int do_manual_restore(char *filename, int file_type, char *macrostring)
                         if (fgets(buffer, BUF_SIZE, inp_fd) == NULL) {
                             if (ferror(inp_fd)) {
                                 ERRLOG("Error reading from file\n");
-                                return ERROR;
+                                num_errs++;
+                                break;
                             }
                             break;  /* EOF is fine, just stop reading */
                         }
                         bp = buffer;
                     }
+                    if (ferror(inp_fd)) break;
                     epicsStrnRawFromEscaped(value_string, BUF_SIZE, value_string, BUF_SIZE);
                     value_string[40] = '\0';
                     if (ca_search(realName, &chanid) != ECA_NORMAL) {
@@ -3376,27 +3405,58 @@ STATIC int do_manual_restore(char *filename, int file_type, char *macrostring)
                         printf("save_restore:do_manual_restore: PV '%s' is long string; value='%s'.\n", PVname,
                                value_string);
                     }
-                    /* See if we got the whole line */
-                    if (bp[strlen(bp) - 1] != '\n') {
-                        /* No, we didn't.  One more read will certainly accumulate a value string of length BUF_SIZE */
-                        bp = fgets(buffer, BUF_SIZE, inp_fd);
-                        n = BUF_SIZE - (int)strlen(value_string) - 1;
-                        strncat(value_string, bp, n);
-                        if (value_string[strlen(value_string) - 1] == '\n')
-                            value_string[strlen(value_string) - 1] = '\0';
+                    long_string_length = strlen(value_string);
+                    memcpy(long_string_value, value_string, long_string_length + 1);
+                    long_string_error = 0;
+                    while (strchr(bp, '\n') == NULL && strchr(bp, '\r') == NULL) {
+                        const char *chunk;
+                        size_t chunk_length;
+                        if (fgets(buffer, BUF_SIZE, inp_fd) == NULL) {
+                            if (ferror(inp_fd)) {
+                                ERRLOG("Error reading from file\n");
+                                long_string_error = 1;
+                            }
+                            break;
+                        }
+                        bp = buffer;
+                        if (handle && pairs) {
+                            ebuffer[0] = '\0';
+                            macExpandString(handle, buffer, ebuffer, EBUF_SIZE);
+                            bp = ebuffer;
+                        }
+                        chunk = bp;
+                        chunk_length = strcspn(chunk, "\r\n");
+                        if (chunk_length >= LONG_STRING_FILE_BUFF_SIZE - long_string_length) {
+                            long_string_error = 1;
+                        } else if (!long_string_error) {
+                            memcpy(long_string_value + long_string_length, chunk, chunk_length);
+                            long_string_length += chunk_length;
+                            long_string_value[long_string_length] = '\0';
+                        }
                     }
-                    /* Discard additional characters until end of line */
-                    while (bp[strlen(bp) - 1] != '\n') bp = fgets(buffer, BUF_SIZE, inp_fd);
-                    epicsStrnRawFromEscaped(value_string, BUF_SIZE, value_string, BUF_SIZE);
+                    if (long_string_error) {
+                        num_errs++;
+                        if (ferror(inp_fd)) break;
+                        ERRLOG("Long string for '%s' exceeds the supported size\n", PVname);
+                        continue;
+                    }
+                    epicsStrnRawFromEscaped(long_string_value, LONG_STRING_FILE_BUFF_SIZE, long_string_value,
+                                            LONG_STRING_FILE_BUFF_SIZE);
+                    if (strlen(long_string_value) >= LONG_STRING_BUFF_SIZE) {
+                        ERRLOG("Long string for '%s' exceeds %d characters\n", PVname, LONG_STRING_BUFF_SIZE - 1);
+                        num_errs++;
+                        continue;
+                    }
                     if (ca_search(PVname, &chanid) != ECA_NORMAL) {
                         printf("save_restore:do_manual_restore: ca_search for %s failed\n", PVname);
                         num_errs++;
                     } else if (ca_pend_io(0.5) != ECA_NORMAL) {
                         num_errs++;
-                        /* Don't forget trailing null character: "strlen(value_string)+1" below */
-                    } else if (ca_array_put(DBR_CHAR, (unsigned long)strlen(value_string) + 1, chanid, value_string) != ECA_NORMAL) {
-                        printf("save_restore:do_manual_restore: ca_array_put of '%s' to '%s' failed\n", value_string,
-                               PVname);
+                        /* The long-string put includes its trailing null character. */
+                    } else if (ca_array_put(DBR_CHAR, (unsigned long)strlen(long_string_value) + 1, chanid,
+                                            long_string_value) != ECA_NORMAL) {
+                        printf("save_restore:do_manual_restore: ca_array_put of '%s' to '%s' failed\n",
+                               long_string_value, PVname);
                         num_errs++;
                     }
                 }
@@ -3432,6 +3492,7 @@ STATIC int do_manual_restore(char *filename, int file_type, char *macrostring)
                 fclose(inp_fd);
                 if (handle) macDeleteHandle(handle);
                 if (pairs) free(pairs);
+                free(long_string_value);
                 strNcpy(SR_recentlyStr, "Manual restore failed", STATUS_STR_LEN);
                 if (p_data) {
                     free(p_data);
@@ -3452,6 +3513,7 @@ STATIC int do_manual_restore(char *filename, int file_type, char *macrostring)
     fclose(inp_fd);
     if (handle) macDeleteHandle(handle);
     if (pairs) free(pairs);
+    free(long_string_value);
 
     if (file_type == FROM_SAVE_FILE) {
         /* make  backup */
@@ -3462,7 +3524,11 @@ STATIC int do_manual_restore(char *filename, int file_type, char *macrostring)
             printf("save_restore:do_manual_restore: myFileCopy() failed for '%s' -> '%s'\n", restoreFile, bu_filename);
         }
     }
-    strNcpy(SR_recentlyStr, "Manual restore succeeded", STATUS_STR_LEN);
+    if (num_errs == 0) {
+        strNcpy(SR_recentlyStr, "Manual restore succeeded", STATUS_STR_LEN);
+    } else {
+        epicsSnprintf(SR_recentlyStr, STATUS_STR_LEN - 1, "%ld errors during manual restore", num_errs);
+    }
 
     if (p_data) {
         free(p_data);
