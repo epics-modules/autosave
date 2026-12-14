@@ -762,6 +762,7 @@ int reboot_restore_item(struct restoreFileListItem *pLI, initHookState init_stat
     char PVname[PV_NAME_LEN + 1]; /* Must be greater than max field width ("%80s") in the sscanf format below */
     char bu_filename[PATH_SIZE + 1], fname[PATH_SIZE + 1] = "";
     char buffer[BUF_SIZE], *bp;
+    char rawbuffer[EBUF_SIZE]; /* raw (unexpanded) line, joined across reads */
     char ebuffer[EBUF_SIZE]; /* make room for macro expansion */
     char value_string[BUF_SIZE];
     char datetime[32];
@@ -853,8 +854,12 @@ int reboot_restore_item(struct restoreFileListItem *pLI, initHookState init_stat
     num_errors = 0;
     while ((bp = fgets(buffer, BUF_SIZE, inp_fd))) {
         if (handle && pairs) {
+            /* Keep the raw line so a long-string continuation can join the raw
+             * fragments and expand them together; otherwise a macro straddling
+             * the read-buffer boundary would never be seen whole. */
+            strNcpy(rawbuffer, buffer, EBUF_SIZE - 1);
             ebuffer[0] = '\0';
-            macExpandString(handle, buffer, ebuffer, EBUF_SIZE);
+            macExpandString(handle, rawbuffer, ebuffer, EBUF_SIZE);
             bp = ebuffer;
             if (save_restoreDebug >= 5) {
                 printf("%s: buffer='%s'\n", __func__, buffer);
@@ -934,16 +939,24 @@ int reboot_restore_item(struct restoreFileListItem *pLI, initHookState init_stat
                     if (save_restoreDebug > 9) printf("%s: did not reach end of line for long-string PV\n", __func__);
                     bp = fgets(buffer, BUF_SIZE, inp_fd);
                     if (handle && pairs) {
+                        /* Join the raw fragments and expand them together so a
+                         * macro straddling the read-buffer boundary is expanded,
+                         * then re-extract the value from the expanded line. */
+                        if (bp) strncat(rawbuffer, bp, EBUF_SIZE - 1 - (int)strlen(rawbuffer));
                         ebuffer[0] = '\0';
-                        macExpandString(handle, buffer, ebuffer, EBUF_SIZE);
+                        macExpandString(handle, rawbuffer, ebuffer, EBUF_SIZE);
                         bp = ebuffer;
                         if (save_restoreDebug >= 1) {
-                            printf("%s: buffer='%s'\n", __func__ , buffer);
+                            printf("%s: rawbuffer='%s'\n", __func__ , rawbuffer);
                             printf("                         ebuffer='%s'\n", ebuffer);
                         }
+                        value_string[0] = '\0';
+                        n = sscanf(bp, "%80s%c%199[^\n\r]", PVname, &c, value_string);
+                        if (n < 3) *value_string = 0;
+                    } else {
+                        n = BUF_SIZE - (int)strlen(value_string) - 1;
+                        strncat(value_string, bp, n);
                     }
-                    n = BUF_SIZE - (int)strlen(value_string) - 1;
-                    strncat(value_string, bp, n);
                     /* make sure value_string is properly null-terminated */
                     value_string[BUF_SIZE - 1] = '\0';
                     /* we don't want that '\n' in the string */
