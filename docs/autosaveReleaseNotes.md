@@ -13,6 +13,8 @@ nav_order: 3
   but use different macros; previously only the first entry's macros were applied.
 - Fix macros spanning a read-buffer boundary not being expanded when restoring
   long-string values; raw line fragments are now joined before expansion.
+- Harden long-string restore against truncated `.sav` files to avoid a crash on
+  EOF in the middle of a value.
 
 ### 6.0
 

@@ -953,17 +953,18 @@ int reboot_restore_item(struct restoreFileListItem *pLI, initHookState init_stat
                         value_string[0] = '\0';
                         n = sscanf(bp, "%80s%c%199[^\n\r]", PVname, &c, value_string);
                         if (n < 3) *value_string = 0;
-                    } else {
+                    } else if (bp) {
                         n = BUF_SIZE - (int)strlen(value_string) - 1;
                         strncat(value_string, bp, n);
                     }
                     /* make sure value_string is properly null-terminated */
                     value_string[BUF_SIZE - 1] = '\0';
                     /* we don't want that '\n' in the string */
-                    if (value_string[strlen(value_string) - 1] == '\n') value_string[strlen(value_string) - 1] = '\0';
+                    if (value_string[0] && value_string[strlen(value_string) - 1] == '\n')
+                        value_string[strlen(value_string) - 1] = '\0';
                 }
                 /* We aren't prepared to handle more than BUF_SIZE characters.  Discard additional characters until end of line */
-                while (bp[strlen(bp) - 1] != '\n') bp = fgets(buffer, BUF_SIZE, inp_fd);
+                while (bp && bp[strlen(bp) - 1] != '\n') bp = fgets(buffer, BUF_SIZE, inp_fd);
             }
 
             found_field = 1;
