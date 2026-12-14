@@ -98,6 +98,7 @@ extern int do_asVerify_fp(FILE *fp, int verbose, int debug, int write_restore_fi
 extern volatile int save_restoreRemountThreshold;
 
 extern int reboot_restore(char *filename, initHookState init_state);
+extern int reboot_restore_item(struct restoreFileListItem *pLI, initHookState init_state);
 extern int set_pass0_restoreFile(char *filename, char *macrostring);
 extern int set_pass1_restoreFile(char *filename, char *macrostring);
 extern struct restoreList restoreFileList;

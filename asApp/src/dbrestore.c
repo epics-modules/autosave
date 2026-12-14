@@ -757,7 +757,7 @@ long SR_array_restore(int pass, FILE *inp_fd, char *PVname, char *value_string, 
  *       OR
  *          @array@ { "<val>" "<val>" }
  */
-int reboot_restore(char *filename, initHookState init_state)
+int reboot_restore_item(struct restoreFileListItem *pLI, initHookState init_state)
 {
     char PVname[PV_NAME_LEN + 1]; /* Must be greater than max field width ("%80s") in the sscanf format below */
     char bu_filename[PATH_SIZE + 1], fname[PATH_SIZE + 1] = "";
@@ -776,12 +776,16 @@ int reboot_restore(char *filename, initHookState init_state)
     char *statusStr = 0;
     char realName[64]; /* name without trailing '$' */
     int is_long_string;
-    struct restoreFileListItem *pLI;
+    char *filename = pLI ? pLI->filename : NULL;
     /* macrostring */
     MAC_HANDLE *handle = NULL;
     char **pairs = NULL;
     char *macrostring = NULL;
 
+    if (pLI == NULL) {
+        ERRLOG("reboot_restore_item: NULL restore-list item\n");
+        return (ERROR);
+    }
     if (save_restoreDebug) ERRLOG("entry for file '%s'\n", filename);
     /* initialize database access routines */
     if (!pdbbase) {
@@ -792,28 +796,14 @@ int reboot_restore(char *filename, initHookState init_state)
 
     maybeInitRestoreFileLists();
     /* what are we supposed to do here? */
-    if (init_state >= initHookAfterInitDatabase) {
-        pass = 1;
-        pLI = (struct restoreFileListItem *)ellFirst(&pass1List);
-    } else {
-        pass = 0;
-        pLI = (struct restoreFileListItem *)ellFirst(&pass0List);
-    }
-    while (pLI) {
-        if (pLI->filename && (strcmp(filename, pLI->filename) == 0)) {
-            pStatusVal = &(pLI->restoreStatus);
-            statusStr = pLI->restoreStatusStr;
-            macrostring = pLI->macrostring;
-            break;
-        }
-        pLI = (struct restoreFileListItem *)ellNext(&(pLI->node));
-    }
+    pass = (init_state >= initHookAfterInitDatabase) ? 1 : 0;
 
-    if ((pStatusVal == 0) || (statusStr == 0)) {
-        ERRLOG("Can't find filename '%s' in list.\n", filename);
-    } else if (save_restoreDebug) {
-        ERRLOG("Found filename '%s' in restoreFileList.\n", filename);
-    }
+    /* Status and macros come from the specific list item being restored, so
+     * that multiple entries sharing a filename but with different macros each
+     * restore correctly. */
+    pStatusVal = &(pLI->restoreStatus);
+    statusStr = pLI->restoreStatusStr;
+    macrostring = pLI->macrostring;
 
     /* open file */
     if (isAbsolute(filename)) {
@@ -1023,13 +1013,13 @@ int reboot_restore(char *filename, initHookState init_state)
     /* If this is the second pass for a restore file, don't write backup file again.*/
     write_backup = 1;
     if (init_state >= initHookAfterInitDatabase) {
-        pLI = (struct restoreFileListItem *)ellFirst(&pass0List);
-        while (pLI) {
-            if (strcmp(filename, pLI->filename) == 0) {
+        struct restoreFileListItem *pBackupLI = (struct restoreFileListItem *)ellFirst(&pass0List);
+        while (pBackupLI) {
+            if (strcmp(filename, pBackupLI->filename) == 0) {
                 write_backup = 0;
                 break;
             }
-            pLI = (struct restoreFileListItem *)ellNext(&(pLI->node));
+            pBackupLI = (struct restoreFileListItem *)ellNext(&(pBackupLI->node));
         }
     }
 
@@ -1079,6 +1069,31 @@ int reboot_restore(char *filename, initHookState init_state)
     }
     if (save_restoreDebug) ERRLOG("done with file '%s'\n\n", filename);
     return (OK);
+}
+
+/* Backward-compatible entry point: locate the first restore-list item matching
+ * filename for the current pass and restore it.  Callers that need per-item
+ * behavior (e.g. duplicate filenames with differing macros) should iterate the
+ * pass lists and call reboot_restore_item() directly. */
+int reboot_restore(char *filename, initHookState init_state)
+{
+    struct restoreFileListItem *pLI;
+
+    maybeInitRestoreFileLists();
+    if (init_state >= initHookAfterInitDatabase) {
+        pLI = (struct restoreFileListItem *)ellFirst(&pass1List);
+    } else {
+        pLI = (struct restoreFileListItem *)ellFirst(&pass0List);
+    }
+    while (pLI) {
+        if (pLI->filename && (strcmp(filename, pLI->filename) == 0)) {
+            return (reboot_restore_item(pLI, init_state));
+        }
+        pLI = (struct restoreFileListItem *)ellNext(&(pLI->node));
+    }
+
+    ERRLOG("Can't find filename '%s' in list.\n", filename);
+    return (ERROR);
 }
 
 static int set_restoreFile(int pass, char *filename, char *macrostring)

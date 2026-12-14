@@ -65,7 +65,7 @@ static void asInitHooks(initHookState state)
             maybeInitRestoreFileLists();
             pLI = (struct restoreFileListItem *)ellFirst(&pass0List);
             while (pLI) {
-                reboot_restore(pLI->filename, state);
+                reboot_restore_item(pLI, state);
                 pLI = (struct restoreFileListItem *)ellNext(&(pLI->node));
             }
             break;
@@ -78,7 +78,7 @@ static void asInitHooks(initHookState state)
             maybeInitRestoreFileLists();
             pLI = (struct restoreFileListItem *)ellFirst(&pass1List);
             while (pLI) {
-                reboot_restore(pLI->filename, state);
+                reboot_restore_item(pLI, state);
                 pLI = (struct restoreFileListItem *)ellNext(&(pLI->node));
             }
             break;

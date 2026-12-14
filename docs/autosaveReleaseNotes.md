@@ -9,6 +9,9 @@ nav_order: 3
 
 ### Unreleased
 
+- Fix restore of multiple `set_pass0/1_restoreFile` entries that share a filename
+  but use different macros; previously only the first entry's macros were applied.
+
 ### 6.0
 
 #### Breaking changes
