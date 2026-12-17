@@ -23,9 +23,9 @@ set_pass0_restoreFile("$(POSITIONS_FILE).sav")
 set_pass0_restoreFile("$(SETTINGS_FILE).sav")
 set_pass1_restoreFile("$(SETTINGS_FILE).sav")
 
-#- Note doAfterIocInit() supplied by std module.
-doAfterIocInit("create_monitor_set('$(POSITIONS_FILE).req',$(POSITION_PERIOD=5),'P=$(PREFIX)')")
-doAfterIocInit("create_monitor_set('$(SETTINGS_FILE).req',$(SETTING_PERIOD=30),'P=$(PREFIX)')")
+#- afterIocRunning requires EPICS Base 7.0.10 or newer.
+afterIocRunning("create_monitor_set('$(POSITIONS_FILE).req',$(POSITION_PERIOD=5),'P=$(PREFIX)')")
+afterIocRunning("create_monitor_set('$(SETTINGS_FILE).req',$(SETTING_PERIOD=30),'P=$(PREFIX)')")
 
 #- Debug-output level
 save_restoreSet_Debug(0)
